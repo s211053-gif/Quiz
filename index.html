@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>終極會考全自動模擬測驗系統 (旗艦版)</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; color: #333; max-width: 900px; margin: 0 auto; padding: 20px; line-height: 1.6; }
+        h1 { text-align: center; color: #2c3e50; font-size: 28px; }
+        .top-panel { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); text-align: center; margin-bottom: 20px; position: sticky; top: 10px; z-index: 100; border-top: 5px solid #3498db; }
+        .controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 15px; }
+        button { padding: 12px 20px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; transition: 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        button:hover { transform: translateY(-2px); filter: brightness(1.1); }
+        #timer-display { font-size: 32px; font-weight: bold; color: #e74c3c; margin: 10px 0; display: none; font-family: monospace; }
+        .question-card { background: white; padding: 25px; margin-bottom: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-left: 6px solid #bdc3c7; transition: 0.3s; }
+        .group-card { border-left: 6px solid #8e44ad; background: #faf5fc; }
+        .question-text { font-size: 18px; font-weight: bold; margin-bottom: 15px; }
+        .options label { display: block; padding: 12px; margin-bottom: 8px; background: #f8f9fa; border-radius: 6px; cursor: pointer; border: 1px solid #e9ecef; transition: 0.2s; }
+        .options label:hover { background: #e2e6ea; }
+        input[type="radio"] { transform: scale(1.2); margin-right: 12px; }
+        .btn-submit { background-color: #e67e22; width: 100%; font-size: 20px; padding: 15px; display: none; margin-top: 30px; }
+        .analysis { display: none; margin-top: 15px; padding: 15px; background: #e8f8f5; border-left: 5px solid #1abc9c; border-radius: 5px; }
+        #score-board { display: none; background: white; padding: 30px; border-radius: 10px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.15); margin-bottom: 25px; border-top: 8px solid #f1c40f; }
+    </style>
+</head>
+<body>
+
+    <div class="top-panel">
+        <h1 style="margin:0;">🚀 終極會考全自動模擬測驗系統</h1>
+        <div id="timer-display">00:00</div>
+        <p id="system-msg" style="color:#7f8c8d;">點擊下方科目生成考卷（數學 80 分鐘，其他科目 70 分鐘）。</p>
+        <div class="controls" id="subject-btns">
+            <button onclick="startExam('math', 27)" style="background-color: #f39c12;">📐 數學 (27題)</button>
+            <button onclick="startExam('chinese', 42)" style="background-color: #d35400;">📘 國文 (42題)</button>
+            <button onclick="startExam('english', 43)" style="background-color: #8e44ad;">🌍 英文 (43題)</button>
+            <button onclick="startExam('science', 48)" style="background-color: #27ae60;">🔬 自然 (48題)</button>
+            <button onclick="startExam('social', 48)" style="background-color: #2980b9;">🏛️ 社會 (48題)</button>
+        </div>
+    </div>
+
+    <div id="score-board"></div>
+    <div id="exam-paper"></div>
+    <button id="submit-btn" class="btn-submit" onclick="submitExam(false)">📝 交卷並自動算分</button>
+
+    <script>
+        // ==========================================
+        // 核心工具與變數
+        // ==========================================
+        function getRnd(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+        function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+        
+        let timerInt;
+        let timeLeft = 0; 
+        let currentExamAns = [];
+        let isExamActive = false;
+
+        // ==========================================
+        // 單選題庫產生器 (各科 15+ 題型變化)
+        // ==========================================
+        const generators = {
+            math: [
+                function() { 
+                    let types = [
+                        { q: (a,b)=>`箱內有 ${a} 顆紅球，${b} 顆白球。抽中紅球的機率？`, ans: (a,b)=>`${a}/${a+b}` },
+                        { q: (a,b)=>`原價 ${a*100} 元打 ${b} 折，應付多少？`, ans: (a,b)=>`${a*10*b}` },
+                        { q: (a,b)=>`方程式 ${a}x + ${b} = ${a*3+b}，x = ？`, ans: (a,b)=>`3` },
+                        { q: (a,b)=>`二次函數頂點為 (${a}, ${b})，當 x=${a} 時，極值為？`, ans: (a,b)=>`${b}` },
+                        { q: (a,b)=>`連續五個奇數的中位數是 ${a*2+1}，最大數是？`, ans: (a,b)=>`${a*2+1 + 4}` }
+                    ];
+                    let t = getRnd(types); let a = Math.floor(Math.random()*5)+3; let b = Math.floor(Math.random()*4)+6;
+                    let correct = t.ans(a,b); let opts = shuffle([correct, t.ans(a+1,b), t.ans(a,b+1), t.ans(b,a)]);
+                    return { text: `【數學】${t.q(a,b)}`, options: opts.map(String), ans: opts.indexOf(correct), analysis: `正確計算結果為 ${correct}。` };
+                },
+                function() { 
+                    let types = [
+                        { q: (x)=>`直角三角形兩股為 ${x*3} 和 ${x*4}，斜邊為？`, ans: (x)=>x*5 },
+                        { q: (x)=>`正方形邊長 ${x}，周長為？`, ans: (x)=>x*4 },
+                        { q: (x)=>`半徑為 ${x} 的圓，面積為？`, ans: (x)=>`${x*x}π` },
+                        { q: (x)=>`等腰三角形頂角 ${x*10} 度，底角為？`, ans: (x)=>(180-x*10)/2 },
+                        { q: (x)=>`相似三角形面積比 1:${x*x}，邊長比 1:？`, ans: (x)=>x }
+                    ];
+                    let t = getRnd(types); let x = Math.floor(Math.random()*5)+2;
+                    let correct = t.ans(x); let opts = shuffle([correct, correct+2, correct*2, correct-1]);
+                    return { text: `【幾何】${t.q(x)}`, options: opts.map(String), ans: opts.indexOf(correct), analysis: `應用幾何公式計算，得 ${correct}。` };
+                }
+            ],
+            chinese: [
+                function() { 
+                    let db = [
+                        { q: "畫成其物，隨體詰詘", ans: "象形", wrong: ["指事", "會意", "形聲"] },
+                        { q: "視而可識，察而見意", ans: "指事", wrong: ["象形", "會意", "形聲"] },
+                        { q: "比類合誼，以見指撝", ans: "會意", wrong: ["指事", "象形", "形聲"] },
+                        { q: "以事為名，取譬相成", ans: "形聲", wrong: ["指事", "會意", "象形"] },
+                        { q: "時間是一把無情的刻刀", ans: "譬喻", wrong: ["擬人", "誇飾", "排比"] },
+                        { q: "春風溫柔地撫摸著柳枝", ans: "擬人", wrong: ["譬喻", "誇飾", "排比"] },
+                        { q: "安靜得連一根針掉在地上都聽得見", ans: "誇飾", wrong: ["擬人", "譬喻", "排比"] },
+                        { q: "不顧一切幹到底", ans: "破釜沉舟", wrong: ["未雨綢繆", "亡羊補牢", "袖手旁觀"] },
+                        { q: "事先做好準備工作", ans: "未雨綢繆", wrong: ["破釜沉舟", "亡羊補牢", "臨渴掘井"] },
+                        { q: "犯錯後及時更正", ans: "亡羊補牢", wrong: ["未雨綢繆", "破釜沉舟", "執迷不悟"] },
+                        { q: "唐宋八大家中，提倡古文運動的先驅", ans: "韓愈", wrong: ["蘇軾", "王安石", "李白"] },
+                        { q: "「詩仙」是指哪位唐代詩人？", ans: "李白", wrong: ["杜甫", "白居易", "王維"] },
+                        { q: "「詩聖」是指哪位唐代詩人？", ans: "杜甫", wrong: ["李白", "白居易", "王維"] },
+                        { q: "《世說新語》主要記載哪個時代的人物事蹟？", ans: "魏晉南北朝", wrong: ["春秋戰國", "唐朝", "宋朝"] },
+                        { q: "「君子之交淡若水」強調交友應？", ans: "平淡真誠", wrong: ["利益交換", "熱情如火", "表面客套"] }
+                    ];
+                    let item = getRnd(db); let opts = shuffle([item.ans, ...item.wrong.slice(0,3)]);
+                    return { text: `【國文】關於「${item.q}」，下列何者正確或最相符？`, options: opts, ans: opts.indexOf(item.ans), analysis: `正確答案為「${item.ans}」。` };
+                }
+            ],
+            english: [
+                function() { 
+                    let db = [
+                        { q: "By the time we arrived, the train _____ already left.", ans: "had", wrong: ["has", "was", "is"] },
+                        { q: "If it _____ tomorrow, we won't go camping.", ans: "rains", wrong: ["will rain", "rained", "raining"] },
+                        { q: "The book _____ by J.K. Rowling is famous.", ans: "written", wrong: ["wrote", "writing", "was written"] },
+                        { q: "He _____ English for 5 years.", ans: "has studied", wrong: ["studies", "is studying", "study"] },
+                        { q: "I look forward to _____ you soon.", ans: "seeing", wrong: ["see", "saw", "seen"] },
+                        { q: "My phone _____ stolen yesterday.", ans: "was", wrong: ["is", "has", "had"] },
+                        { q: "She is the girl _____ won the race.", ans: "who", wrong: ["which", "whom", "what"] },
+                        { q: "This is the place _____ we met.", ans: "where", wrong: ["which", "when", "what"] },
+                        { q: "I don't know _____ to do.", ans: "what", wrong: ["how", "where", "why"] },
+                        { q: "He asked me _____ I was okay.", ans: "if", wrong: ["that", "what", "which"] },
+                        { q: "Reading gives us more _____ about the world.", ans: "knowledge", wrong: ["experience", "money", "time"] },
+                        { q: "You need _____ to speak in public.", ans: "confidence", wrong: ["fear", "water", "sadness"] },
+                        { q: "The _____ of this product is very high.", ans: "quality", wrong: ["quantity", "color", "shape"] },
+                        { q: "Please _____ your seatbelt.", ans: "fasten", wrong: ["loose", "break", "cut"] },
+                        { q: "The weather is getting _____.", ans: "colder", wrong: ["cold", "coldest", "the cold"] }
+                    ];
+                    let item = getRnd(db); let opts = shuffle([item.ans, ...item.wrong.slice(0,3)]);
+                    return { text: `【English】Choose the best answer:<br>"${item.q}"`, options: opts, ans: opts.indexOf(item.ans), analysis: `Based on grammar/vocabulary rules, '${item.ans}' is correct.` };
+                }
+            ],
+            science: [
+                function() { 
+                    let db = [
+                        { q: "體積20cm³, 密度7.8g/cm³的鐵塊，質量為？", ans: "156g", wrong: ["15.6g", "1560g", "2.5g"] },
+                        { q: "密度0.8的木塊放入水中(密度1)，靜止後浮力與重力關係？", ans: "浮力等於重力", wrong: ["浮力小於重力", "浮力大於重力", "沉入水底"] },
+                        { q: "將太陽能轉化為化學能的生態系角色是？", ans: "生產者", wrong: ["分解者", "初級消費者", "二級消費者"] },
+                        { q: "人類的性染色體，男性正常情況下為？", ans: "XY", wrong: ["XX", "YY", "XXY"] },
+                        { q: "地震規模的定義與什麼有關？", ans: "釋放的能量", wrong: ["破壞程度", "震央深度", "搖晃時間"] },
+                        { q: "月相為「望(滿月)」時，可能發生哪種天文現象？", ans: "月食", wrong: ["日食", "流星雨", "極光"] },
+                        { q: "神經系統中，負責維持身體平衡的中樞是？", ans: "小腦", wrong: ["大腦", "腦幹", "脊髓"] },
+                        { q: "血液循環中，將充氧血從心臟送往全身的血管是？", ans: "大動脈", wrong: ["肺動脈", "大靜脈", "微血管"] },
+                        { q: "下列何者屬於放熱反應？", ans: "燃燒反應", wrong: ["冰塊熔化", "水蒸發", "光合作用"] },
+                        { q: "pH值小於7的水溶液，呈何種酸鹼性？", ans: "酸性", wrong: ["中性", "鹼性", "無法判斷"] },
+                        { q: "牛頓第一運動定律又稱為？", ans: "慣性定律", wrong: ["運動定律", "作用力與反作用力", "萬有引力"] },
+                        { q: "聲音在下列哪種介質中傳播最快？", ans: "鋼鐵(固體)", wrong: ["水(液體)", "空氣(氣體)", "真空"] },
+                        { q: "大陸漂移學說最初是由誰提出的？", ans: "韋格納", wrong: ["牛頓", "愛因斯坦", "達爾文"] },
+                        { q: "細胞中控制遺傳特徵的物質DNA主要存在於？", ans: "細胞核", wrong: ["細胞膜", "細胞質", "粒線體"] },
+                        { q: "摩擦起電時，真正發生轉移的粒子是？", ans: "電子", wrong: ["質子", "中子", "原子核"] }
+                    ];
+                    let item = getRnd(db); let opts = shuffle([item.ans, ...item.wrong.slice(0,3)]);
+                    return { text: `【自然】關於科學現象：「${item.q}」，下列何者正確？`, options: opts, ans: opts.indexOf(item.ans), analysis: `科學原理解析：${item.ans}。` };
+                }
+            ],
+            social: [
+                function() { 
+                    let db = [
+                        { q: "14歲以上未滿18歲，在刑法上的身分為？", ans: "限制責任能力人", wrong: ["無責任能力人", "完全行為能力人", "受監護宣告人"] },
+                        { q: "我國《民法》規定的成年年齡為？", ans: "18歲", wrong: ["20歲", "16歲", "14歲"] },
+                        { q: "颱風來襲前，高麗菜價格上漲的原因？", ans: "預期心理導致需求增加", wrong: ["供給大幅增加", "政府規定漲價", "進口量大增"] },
+                        { q: "我國負責「解釋憲法」的機關是？", ans: "司法院", wrong: ["立法院", "行政院", "監察院"] },
+                        { q: "提出國家施政方針的最高行政機關？", ans: "行政院", wrong: ["立法院", "總統府", "考試院"] },
+                        { q: "荷蘭統治台灣時期的經濟特色？", ans: "引進黃牛、出口蔗糖", wrong: ["推動工業化", "興建八堡圳", "實施保甲制度"] },
+                        { q: "清領前期台灣的重大水利工程？", ans: "八堡圳、瑠公圳", wrong: ["嘉南大圳", "石門水庫", "曾文水庫"] },
+                        { q: "日治時期推動「農業台灣、工業日本」的背景？", ans: "將台灣作為日本本土的經濟附庸", wrong: ["準備對抗荷蘭", "發展高科技產業", "推行皇民化運動"] },
+                        { q: "唐朝首都長安的城市特色？", ans: "坊市分離", wrong: ["夜市繁榮", "發行紙幣", "實施海禁"] },
+                        { q: "引發第一次世界大戰的導火線？", ans: "塞拉耶佛事件", wrong: ["珍珠港事件", "德國入侵波蘭", "波士頓茶會"] },
+                        { q: "地中海型氣候的降雨特徵？", ans: "夏乾冬雨", wrong: ["終年有雨", "夏雨冬乾", "終年乾燥"] },
+                        { q: "台灣地形中，位於中央山脈與海岸山脈之間的是？", ans: "花東縱谷", wrong: ["嘉南平原", "屏東平原", "林口台地"] },
+                        { q: "人口金字塔呈現底部窄小，代表何種社會現象？", ans: "少子化", wrong: ["出生率極高", "人口快速成長", "勞動力過剩"] },
+                        { q: "「放棄的選擇中價值最高者」在經濟學上稱為？", ans: "機會成本", wrong: ["比較利益", "絕對利益", "沉沒成本"] },
+                        { q: "台灣氣候夏天常吹的季風風向是？", ans: "西南風", wrong: ["東北風", "西北風", "東南風"] }
+                    ];
+                    let item = getRnd(db); let opts = shuffle([item.ans, ...item.wrong.slice(0,3)]);
+                    return { text: `【社會】請回答以下問題：「${item.q}」`, options: opts, ans: opts.indexOf(item.ans), analysis: `歷史/地理/公民事實：${item.ans}。` };
+                }
+            ]
+        };
+
+        // ==========================================
+        // 閱讀題組產生器 (每科擴充至 3 篇，保證 6 題)
+        // ==========================================
+        const group_generators = {
+            chinese: [
+                function() { // 主題 1：古文與貶謫文學
+                    let chars = ["蘇軾", "柳宗元", "歐陽脩"]; let author = getRnd(chars);
+                    return {
+                        article: `【閱讀題組一】「自古文人多逢貶謫。以<strong>${author}</strong>為例，他在屢遭政敵打擊、流放偏遠之地時，並未終日以淚洗面。相反地，他將情感寄託於山水與文學之中，寫下了豁達之作。他認為，人生的順逆如天上雲卷雲舒，不應因一時失意而喪失對生活的追求。」`,
+                        questions: [
+                            { text: `根據本文，${author}面對挫折的態度為何？`, options: shuffle(["隨遇而安，樂觀豁達", "怨天尤人，憤世嫉俗", "隱居山林，不問世事", "積極奔走，企圖復辟"]), ans: 0, analysis: "文中提到寄託山水與豁達之作。" },
+                            { text: `此類文人通常被歸類於哪一個著名的文學派別或稱號中？`, options: shuffle(["唐宋八大家", "建安七子", "竹林七賢", "初唐四傑"]), ans: 0, analysis: "這三位皆為唐宋八大家。" }
+                        ]
+                    };
+                },
+                function() { // 主題 2：寓言哲理
+                    let animals = [{a: "狐狸", b: "葡萄"}, {a: "青蛙", b: "大海"}]; let t = getRnd(animals);
+                    return {
+                        article: `【閱讀題組二】「有一隻${t.a}看著眼前的${t.b}，心中充滿了渴望，但無論牠怎麼努力，始終無法觸及。最後，牠轉過身對自己說：『那東西一定一點也不好，我才不稀罕呢！』於是便頭也不回地離開了。這看似灑脫的背後，其實隱藏著不敢面對失敗的怯懦。」`,
+                        questions: [
+                            { text: `上文中的${t.a}展現了哪一種心理防衛機制？`, options: shuffle(["酸葡萄心理（合理化）", "投射作用", "轉移作用", "退化作用"]), ans: 0, analysis: "得不到就貶低它，屬於合理化的酸葡萄心理。" },
+                            { text: `作者對這隻${t.a}的行為，抱持著何種態度？`, options: shuffle(["批判其自欺欺人", "讚賞其懂得放下", "同情其遭遇悲慘", "鼓勵其尋找替代品"]), ans: 0, analysis: "文中提到「隱藏著不敢面對失敗的怯懦」，帶有貶義與批判。" }
+                        ]
+                    };
+                },
+                function() { // 主題 3：現代公民素養
+                    return {
+                        article: `【閱讀題組三】「現代社會資訊爆炸，假新聞與農場文章氾濫。培養『媒體識讀』能力已成為現代公民的必修課。我們在接收網路訊息時，不應照單全收，而應先查證資料來源、分析作者立場，避免無意間成為錯誤資訊的傳播者。」`,
+                        questions: [
+                            { text: `這段短文的核心主旨為何？`, options: shuffle(["強調媒體識讀與查證的重要性", "批評現代網路科技的落後", "鼓勵大眾多分享網路文章", "要求政府全面管制新聞"]), ans: 0, analysis: "文章主軸在於呼籲公民培養媒體識讀能力並查證真偽。" },
+                            { text: `作者建議我們在收到不明訊息時，第一步應該怎麼做？`, options: shuffle(["查證資料來源", "立刻轉發給親友", "照單全收並相信", "刪除所有通訊軟體"]), ans: 0, analysis: "文中明確指出「應先查證資料來源」。" }
+                        ]
+                    };
+                }
+            ],
+            english: [
+                function() { // 主題 1：科技與環境議題
+                    return {
+                        article: `【Reading Group 1】<br>"Recently, <strong>Artificial Intelligence (AI)</strong> has become a widely discussed topic globally. Many experts believe it might lead to severe consequences if not handled carefully. <u>However</u>, some remain optimistic, arguing that human innovation will help us overcome these challenges. Education and global cooperation are the keys to a better future."`,
+                        questions: [
+                            { text: `What is the main topic of this passage?`, options: shuffle(["The impacts of AI", "How to make money quickly", "The history of education", "Why technology is always bad"]), ans: 0, analysis: `The text introduces AI as the main subject of discussion.` },
+                            { text: `What does the word 'However' indicate in this passage?`, options: shuffle(["A contrast in opinions", "A final conclusion", "An example of the problem", "A sudden ending"]), ans: 0, analysis: `'However' shows a contrast between severe consequences and optimistic views.` }
+                        ]
+                    };
+                },
+                function() { // 主題 2：日常書信/Email
+                    return {
+                        article: `【Reading Group 2】<br>"Dear Sir/Madam,<br><br>I am writing to ask for <strong>a refund for my broken phone</strong>. I tried calling your office yesterday, but no one answered. Could you please reply to this email as soon as possible? Thank you for your time.<br><br>Sincerely,<br>Alex"`,
+                        questions: [
+                            { text: `Why did Alex write this email?`, options: shuffle(["To ask for a refund", "To say thank you", "To apply for a job", "To invite a friend to dinner"]), ans: 0, analysis: `The first sentence clearly states the purpose: "I am writing to ask for..."` },
+                            { text: `What did Alex do BEFORE writing this email?`, options: shuffle(["Called the office", "Visited the store", "Sent a text message", "Bought a new phone"]), ans: 0, analysis: `Alex mentions: "I tried calling your office yesterday..."` }
+                        ]
+                    };
+                },
+                function() { // 主題 3：商業廣告
+                    return {
+                        article: `【Reading Group 3】<br>"<strong>Grand Opening!</strong><br>Welcome to Star Bakery! We offer the best chocolate cakes in town. Buy one get one free this Saturday ONLY! We are open from 9 AM to 8 PM. Don't miss out on this sweet deal!"`,
+                        questions: [
+                            { text: `What is the main purpose of this text?`, options: shuffle(["To promote a new bakery", "To teach people how to bake", "To sell coffee", "To hire a new baker"]), ans: 0, analysis: `It's an advertisement for the "Grand Opening" of Star Bakery.` },
+                            { text: `When can customers get a free cake?`, options: shuffle(["On Saturday", "Every day", "In the morning only", "On Sunday"]), ans: 0, analysis: `The text says: "Buy one get one free this Saturday ONLY!"` }
+                        ]
+                    };
+                }
+            ],
+            science: [
+                function() { // 主題 1：地科板塊
+                    return {
+                        article: `【科學題組一】「台灣位於板塊交界帶，地震頻繁。當斷層錯動釋放能量時，會產生地震波。地震波分為P波（縱波，速度快）與S波（橫波，速度慢，破壞力較強）。科學家透過觀測這兩種波到達測站的時間差，可以推算震央的距離。」`,
+                        questions: [
+                            { text: `根據本文，下列關於地震波的敘述何者正確？`, options: shuffle(["P波的傳播速度比S波快", "S波屬於縱波", "P波的破壞力通常比S波強", "兩種波會同時到達測站"]), ans: 0, analysis: "文中明確指出P波速度快，S波速度慢且破壞力較強。" },
+                            { text: `台灣之所以常發生此類地質活動，主要是因為位於哪兩個板塊的交界？`, options: shuffle(["歐亞板塊與菲律賓海板塊", "歐亞板塊與太平洋板塊", "印澳板塊與太平洋板塊", "北美板塊與南美板塊"]), ans: 0, analysis: "台灣位於歐亞與菲律賓海板塊交界。" }
+                        ]
+                    };
+                },
+                function() { // 主題 2：生物與生態
+                    return {
+                        article: `【科學題組二】「台灣早期為了經濟或寵物需求，引進了許多外來種。然而，部分物種如<strong>福壽螺</strong>，因為在台灣野外缺乏天敵，加上繁殖力驚人，迅速在野外建立族群。牠們大量啃食農作物，嚴重擠壓了本土物種的生存空間，成為生態浩劫。」`,
+                        questions: [
+                            { text: `這篇文章主要在探討生態學中的哪一個概念？`, options: shuffle(["外來入侵種的危害", "溫室效應的影響", "生物多樣性的保育", "食物鏈中的能量塔"]), ans: 0, analysis: "文章核心為外來種因無天敵而引發的生態問題。" },
+                            { text: `根據文章，福壽螺能在台灣大量繁殖的「最主要」原因為何？`, options: shuffle(["缺乏自然天敵", "突變產生抗藥性", "人為刻意大量放生", "氣候暖化非常適合牠們"]), ans: 0, analysis: "文中提到「因為在台灣野外缺乏天敵，加上繁殖力驚人」。" }
+                        ]
+                    };
+                },
+                function() { // 主題 3：理化與環保
+                    return {
+                        article: `【科學題組三】「溫室效應本是地球保溫的機制，但人類大量燃燒化石燃料，排放過多二氧化碳，導致全球暖化加劇。為減緩此現象，各國積極發展『再生能源』，如太陽能、風能等，以取代傳統會造成嚴重碳排放的燃煤發電。」`,
+                        questions: [
+                            { text: `依據上文，導致全球暖化加劇的主要氣體為何？`, options: shuffle(["二氧化碳", "氧氣", "氮氣", "臭氧"]), ans: 0, analysis: "燃燒化石燃料會產生大量二氧化碳，加劇溫室效應。" },
+                            { text: `下列何者屬於文中所提倡的「再生能源」？`, options: shuffle(["風力發電", "火力發電", "核能發電", "天然氣發電"]), ans: 0, analysis: "文中提到太陽能、風能為再生能源。" }
+                        ]
+                    };
+                }
+            ],
+            social: [
+                function() { // 主題 1：公民社會議題
+                    return {
+                        article: `【社會題組一】「近年來，台灣社會面臨嚴重的<strong>少子化與高齡化</strong>現象。隨著醫療技術進步，國人平均壽命延長；但另一方面，因為經濟壓力與觀念改變，生育率持續探底。這種人口結構的改變，不僅讓未來的勞動力面臨短缺，也將大幅增加政府在社會福利與長照政策上的財政負擔。」`,
+                        questions: [
+                            { text: `根據上文，造成台灣面臨此人口問題的原因「不」包含下列何者？`, options: shuffle(["大量外籍移工移入", "醫療技術進步", "民眾生育意願低落", "生活與經濟壓力大"]), ans: 0, analysis: "文中提到醫療進步、經濟壓力、觀念改變，未提及外籍移工。" },
+                            { text: `若要將此時期的人口結構繪製成「人口金字塔」，最可能呈現哪一種形狀？`, options: shuffle(["縮型（燈泡型）", "增型（低金字塔型）", "靜止型（彈頭型）", "星型"]), ans: 0, analysis: "少子化與高齡化會使底部變窄、頂部變寬，呈現縮型（燈泡型）。" }
+                        ]
+                    };
+                },
+                function() { // 主題 2：歷史大航海時代
+                    return {
+                        article: `【社會題組二】「17世紀是大航海時代，西方海權國家紛紛來到東亞尋找貿易據點。其中，<strong>荷蘭</strong>人來到了台灣，並在南部建立城堡作為統治中心。他們不僅向原住民傳教，還引進了黃牛，並將台灣出產的鹿皮、蔗糖轉口貿易到日本與波斯等地，賺取龐大利潤。」`,
+                        questions: [
+                            { text: `荷蘭人在台灣建立的統治中心城堡名稱為何？`, options: shuffle(["熱蘭遮城", "聖多明哥城", "普羅民遮城", "紅毛城"]), ans: 0, analysis: "荷蘭人在大員（今安平）建立熱蘭遮城作為統治中心。" },
+                            { text: `這些西方國家當時佔領台灣的「最主要」目的為何？`, options: shuffle(["作為國際貿易的轉運站", "為了獲取大量的黃金與白銀", "為了解決國內人口過剩的問題", "為了推廣工業革命的先進技術"]), ans: 0, analysis: "大航海時代佔領台灣主要是看中其地理位置，作為轉口貿易據點。" }
+                        ]
+                    };
+                },
+                function() { // 主題 3：台灣地理與氣候
+                    return {
+                        article: `【社會題組三】「台灣地形狹長，中央山脈縱貫南北，形成天然屏障。冬季時，受特定季風影響，北部及東北部常有地形雨，呈現陰雨綿綿的天氣；而中南部則位處背風側，屬於乾燥少雨的旱季，因此中南部的水庫在冬季常常面臨枯水期。」`,
+                        questions: [
+                            { text: `台灣冬季時，北部常下雨的原因與下列何種風向密切相關？`, options: shuffle(["東北季風", "西南季風", "東南信風", "西北風"]), ans: 0, analysis: "冬季盛行東北季風，迎風坡的北部易降地形雨。" },
+                            { text: `依據上文，冬季時中南部地區容易面臨什麼民生問題？`, options: shuffle(["缺水危機", "土石流", "寒害凍傷", "沙塵暴"]), ans: 0, analysis: "中南部為背風側，冬季乾燥少雨，易面臨水庫枯水期的缺水危機。" }
+                        ]
+                    };
+                }
+            ]
+        };
+
+        // ==========================================
+        // 核心渲染與計時系統
+        // ==========================================
+        function startExam(subject, count) {
+            if(isExamActive && !confirm("測驗正在進行中，確定要放棄目前進度並重新開始嗎？")) return;
+            
+            isExamActive = true;
+            currentExamAns = [];
+            document.getElementById('score-board').style.display = 'none';
+            document.getElementById('subject-btns').style.display = 'none';
+            document.getElementById('system-msg').style.display = 'none';
+            
+            // 依據科目設定時間 (數學 80 分鐘 = 4800秒，其他 70 分鐘 = 4200秒)
+            if (subject === 'math') {
+                timeLeft = 4800;
+            } else {
+                timeLeft = 4200;
+            }
+
+            // 啟動計時器
+            clearInterval(timerInt);
+            document.getElementById('timer-display').style.display = 'block';
+            document.getElementById('timer-display').style.color = '#e74c3c'; // 恢復預設顏色
+            updateTimer(); // 馬上更新一次畫面
+            timerInt = setInterval(updateTimer, 1000);
+
+            let qNum = 1;
+            let generatedGroups = [];
+            let groupQCount = 0;
+
+            // 1. 預先抽出所有閱讀題組 (確保 3 篇文章，共 6 題)
+            if (group_generators[subject]) {
+                let pool = shuffle([...group_generators[subject]]);
+                let selectedGroups = pool.slice(0, 3); // 取出 3 個題組
+                selectedGroups.forEach(gFn => {
+                    let g = gFn();
+                    generatedGroups.push(g);
+                    groupQCount += g.questions.length;
+                });
+            }
+
+            // 2. 扣掉閱讀題組後，剩下的都是單選題
+            let choiceCount = count - groupQCount;
+            let html = `<h2 style="text-align:center; color:#2980b9;">📝 模擬考進行中...</h2>`;
+
+            // 3. 渲染單選題
+            for(let i = 0; i < choiceCount; i++) {
+                let q = getRnd(generators[subject])();
+                currentExamAns.push({type: 'single', ans: q.ans, id: `q${qNum}`});
+                html += renderSingleQ(qNum, q);
+                qNum++;
+            }
+
+            // 4. 在考卷最下方渲染閱讀題組
+            generatedGroups.forEach(g => {
+                html += `<div class="question-card group-card"><div style="font-size:16px; margin-bottom:15px; background:#fff; padding:15px; border-radius:8px; border:1px solid #ddd; line-height:1.8;">${g.article}</div>`;
+                g.questions.forEach((q) => {
+                    currentExamAns.push({type: 'single', ans: q.ans, id: `q${qNum}`});
+                    html += renderSingleQ(qNum, q, true);
+                    qNum++;
+                });
+                html += `</div>`;
+            });
+
+            document.getElementById('exam-paper').innerHTML = html;
+            document.getElementById('submit-btn').style.display = 'block';
+            window.scrollTo({ top: document.getElementById('exam-paper').offsetTop - 100, behavior: 'smooth' });
+        }
+
+        function renderSingleQ(num, q, isGroup = false) {
+            let labels = ["(A)", "(B)", "(C)", "(D)"];
+            let optionsHtml = q.options.map((opt, idx) => `
+                <label><input type="radio" name="q${num}" value="${idx}"> ${labels[idx]} ${opt}</label>
+            `).join('');
+            let cardClass = isGroup ? "" : 'class="question-card"';
+            let style = isGroup ? 'style="border-left: 4px solid #8e44ad; padding-left: 15px; margin-top:15px;"' : '';
+            return `
+                <div ${cardClass} id="card-q${num}" ${style}>
+                    <div class="question-text">${num}. ${q.text}</div>
+                    <div class="options">${optionsHtml}</div>
+                    <div class="analysis" id="analysis-q${num}">
+                        <div><strong>答案：</strong>${labels[q.ans]}</div>
+                        <div style="margin-top:5px;"><strong>解析：</strong>${q.analysis}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function updateTimer() {
+            let m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            let s = (timeLeft % 60).toString().padStart(2, '0');
+            document.getElementById('timer-display').innerText = `${m}:${s}`;
+            
+            if (timeLeft <= 300) { document.getElementById('timer-display').style.color = '#c0392b'; } // 最後5分鐘變深紅
+            
+            if (timeLeft <= 0) {
+                clearInterval(timerInt);
+                alert("⏳ 考試時間到！系統已自動為您交卷。");
+                submitExam(true);
+            } else {
+                timeLeft--;
+            }
+        }
+
+        function submitExam(isAuto = false) {
+            if(!isAuto && !confirm("確定要交卷並計算成績嗎？交卷後將無法修改答案。")) return;
+            
+            clearInterval(timerInt);
+            isExamActive = false;
+            document.getElementById('subject-btns').style.display = 'flex';
+            document.getElementById('system-msg').style.display = 'block';
+            document.getElementById('timer-display').style.display = 'none';
+
+            let score = 0;
+            let total = currentExamAns.length;
+            let unans = 0;
+
+            currentExamAns.forEach(ansObj => {
+                let selected = document.querySelector(`input[name="${ansObj.id}"]:checked`);
+                let card = document.getElementById(`card-${ansObj.id}`);
+                let analysisBox = document.getElementById(`analysis-${ansObj.id}`);
+                
+                analysisBox.style.display = 'block';
+                document.querySelectorAll(`input[name="${ansObj.id}"]`).forEach(r => r.disabled = true);
+
+                if (selected) {
+                    if (parseInt(selected.value) === ansObj.ans) {
+                        score++;
+                        if(card) card.style.borderLeftColor = "#27ae60";
+                    } else {
+                        if(card) card.style.borderLeftColor = "#e74c3c";
+                    }
+                } else {
+                    unans++;
+                    if(card) card.style.borderLeftColor = "#f1c40f"; 
+                }
+            });
+
+            // 等第換算
+            let p = score / total;
+            let grade = "C (待加強)"; let gColor = "#7f8c8d";
+            if(p>=0.9) { grade="A++ (精熟)"; gColor="#27ae60"; }
+            else if(p>=0.8) { grade="A (精熟)"; gColor="#2ecc71"; }
+            else if(p>=0.6) { grade="B++ (基礎)"; gColor="#f39c12"; }
+            else if(p>=0.4) { grade="B (基礎)"; gColor="#e67e22"; }
+
+            let board = document.getElementById('score-board');
+            board.innerHTML = `
+                <h2 style="margin-top:0;">📊 模擬測驗結果</h2>
+                <h1 style="color:${gColor}; font-size:48px; margin:10px 0;">${grade}</h1>
+                <p style="font-size:20px;">答對：<strong>${score} / ${total}</strong> 題 (未作答: ${unans})</p>
+                <div style="font-size:14px; background:#f8f9fa; padding:10px; border-radius:5px; display:inline-block;">
+                    <span style="color:#27ae60;">🟩 綠邊：答對</span> | 
+                    <span style="color:#e74c3c;">🟥 紅邊：答錯</span> | 
+                    <span style="color:#f1c40f;">🟨 黃邊：未作答</span>
+                </div>
+            `;
+            board.style.display = 'block';
+            document.getElementById('submit-btn').style.display = 'none';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
